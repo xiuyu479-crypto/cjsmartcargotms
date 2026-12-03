@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>高价值配件电子档案 - CJ SmartCargo TMS</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/css/theme.css">
+<link rel="stylesheet" href="assets/css/highvalue.css">
+<script src="assets/js/tms-core.js"></script>
+<script>// 登录校验：凭证存 sessionStorage，关闭浏览器/退出登录后需重新输密码
+TMS.session.requireLogin();</script>
+<script src="assets/js/hv-icons.js"></script>
+<script src="assets/js/highvalue.js"></script>
+</head>
+<body>
+
+<div class="nav-header">
+    <div class="nav-title" id="hvNavTitle"><i class="bi bi-shield-check"></i> 高价值配件 / High-value Parts</div>
+    <div style="display: flex; gap: 8px; margin-left: auto;">
+        <a href="maintenance.html" class="btn-nav"><i class="bi bi-arrow-left"></i> 维护中心</a>
+        <a href="index.html" class="btn-nav"><i class="bi bi-house"></i> 主页</a>
+    </div>
+</div>
+
+<div class="hv-wrap">
+    <div id="hvApp">
+        <div class="hv-empty"><i class="bi bi-hourglass-split"></i><b>正在加载高价值配件档案…</b><span>请稍候</span></div>
+    </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.11.1/firebase-app.js";
+import { getDatabase, ref, onValue, update, push } from "https://www.gstatic.com/firebasejs/10.11.1/firebase-database.js";
+
+const firebaseConfig = {
+    apiKey: "AIzaSyDEbePpsrXwD8Okqa93UOGUFE37c8SFHS0",
+    authDomain: "cjsmartcargo-datebase.firebaseapp.com",
+    databaseURL: "https://cjsmartcargo-datebase-default-rtdb.firebaseio.com",
+    projectId: "cjsmartcargo-datebase",
+    storageBucket: "cjsmartcargo-datebase.firebasestorage.app",
+    messagingSenderId: "751451468006",
+    appId: "1:751451468006:web:a3cbd33cf3c2b29f624b27"
+};
+
+const HV_PATH = 'tms/highvalue';
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+// 全局审计日志（修改记录页可查）
+TMS.audit.bind(p => push(ref(db, 'tms/audit_logs'), p));
+
+const store = {
+    watch(cb) {
+        let vehicles = null;
+        let archive = null;
+
+        function emit() {
+            if (vehicles !== null && archive !== null) {
+                cb({ vehicles: vehicles, archive: archive });
+            }
+        }
+
+        const unsubVehicles = onValue(ref(db, 'tms/vehicles'), snap => {
+            vehicles = snap.val() || {};
+            emit();
+        }, err => console.warn('[highvalue] vehicles', err && err.message));
+
+        const unsubArchive = onValue(ref(db, HV_PATH), snap => {
+            archive = snap.val() || {};
+            emit();
+        }, err => console.warn('[highvalue] archive', err && err.message));
+
+        return () => {
+            unsubVehicles();
+            unsubArchive();
+        };
+    },
+
+    // 单车一个胎位：tms/highvalue/{vehicleKey}/tires/{pos}
+    saveTire(key, pos, record) {
+        const updates = {};
+        updates['tires/' + pos] = record;
+        updates.updatedAt = record.updatedAt;
+        return update(ref(db, HV_PATH + '/' + key), updates);
+    },
+
+    // 车型按车辆保存，切换车型不删除其它车型的胎位数据
+    saveModel(key, modelId) {
+        return update(ref(db, HV_PATH + '/' + key), {
+            model: modelId,
+            updatedAt: Date.now()
+        });
+    },
+
+    // 电瓶 / 火花塞：一车一码
+    saveSimple(key, part, record) {
+        const updates = {};
+        updates[part] = record;
+        updates.updatedAt = record.updatedAt;
+        return update(ref(db, HV_PATH + '/' + key), updates);
+    },
+
+    audit(action, target, detail) {
+        TMS.audit.log(action, target, detail);
+    }
+};
+
+const user = TMS.session.name() || TMS.session.role() || '未登录';
+const readOnly = TMS.session.role() === 'viewer';
+
+HV.mount({
+    el: document.getElementById('hvApp'),
+    store: store,
+    user: user,
+    readOnly: readOnly,
+    mode: 'live'
+});
+</script>
+</body>
+</html>
